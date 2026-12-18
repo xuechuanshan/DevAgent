@@ -11,10 +11,11 @@
     "_说明": "devagent-teacher 是 models/Modelfile 构建出来的本机模型，ollama create devagent-teacher -f models/Modelfile"
   },
   "teacher": {
-    "gateway": "deepseek",
-    "base_url": "https://api.deepseek.com/v1",
-    "model": "deepseek-flash",
+    "gateway": "chatanywhere",
+    "base_url": "https://api.chatanywhere.tech/v1",
+    "model": "deepseek-chat",
     "api_key_env": "DEVAGENT_TEACHER_API_KEY",
+    "_说明": "默认走免费中转 chatanywhere（GitHub 项目 GPT_API_free 的 key）。想用官方 DeepSeek V4.1 Flash 就把 gateway 改成 deepseek、model 改成 deepseek-flash。模型名拿不准先跑 python teacher.py --probe",
     "_免费替代": {
       "chatanywhere": {
         "base_url": "https://api.chatanywhere.tech/v1",

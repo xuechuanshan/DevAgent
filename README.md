@@ -225,6 +225,7 @@ python finetune.py --data data/dataset/devagent-teacher-demo.jsonl \
 ## 已知限制
 
 - 7B 级模型的多步工具调用会跑偏，建议配 `qwen3-coder:30b` 或更强的模型
+- **仓库里没有权重**：`models/Modelfile` 是个模型定义（几 KB），LoRA 适配器要用 `finetune.py` 自己练；作者本机没有 NVIDIA 显卡，权重下载也被限速（942 MB 的基座 24 线程跑 4 分钟只下到 0.9 MB），所以没有随仓库发布的适配器
 - 没有上下文压缩，长会话会顶到模型窗口上限
 - 审批是阻塞式的，一个会话同时只能有一个待确认操作
 - 技能注入是全文截断，没有做相关性检索
