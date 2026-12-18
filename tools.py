@@ -77,6 +77,16 @@ def run_cmd(args):
     return {"exit": proc.returncode, "stdout": out[-4000:], "stderr": err[-2000:]}
 
 
+def ask_teacher(args):
+    """问外部导师模型要思路/示范。注意：会把问题发到导师 API（默认 DeepSeek）。"""
+    import teacher
+    q = (args.get("question") or "").strip()
+    if not q:
+        raise ToolError("空问题")
+    answer = teacher.ask(q)
+    return {"teacher_model": teacher.config()["model"], "answer": answer[:6000]}
+
+
 def tiana(args):
     """Tiana 连接器：转发给本机 tiana CLI。没装就明确告诉模型，别瞎编。"""
     try:
@@ -104,6 +114,8 @@ REGISTRY = {
                 "desc": "在工作区执行命令，参数 {cmd, timeout?}"},
     "tiana": {"fn": tiana, "need_approval": True,
               "desc": "调用 Tiana CLI（部署/托管），参数 {args}"},
+    "ask_teacher": {"fn": ask_teacher, "need_approval": False,
+                    "desc": "问外部导师模型（DeepSeek V4.1 Flash）要思路或示范，参数 {question}"},
 }
 
 

@@ -7,13 +7,19 @@ import json
 import os
 import queue
 import threading
+import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 import agent
 import llm_client
 import skills as skillsmod
+import teacher
 import tools
+
+JOBS = {}
+JOBS_LOCK = threading.Lock()
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(BASE, "web")
@@ -78,6 +84,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"base": cfg["base"], "model": cfg["model"],
                                "workspace": tools.WORKSPACE,
                                "has_key": bool(cfg["key"])})
+        if path == "/api/teacher":
+            return self._json(teacher.status())
+        if path == "/api/teacher/jobs":
+            with JOBS_LOCK:
+                return self._json({"jobs": list(JOBS.values())[-20:]})
+        if path == "/api/teacher/samples":
+            rows = teacher.all_samples()
+            return self._json({"count": len(rows),
+                               "items": [{"task": r.get("task"), "created": r.get("created"),
+                                          "model": r.get("model")} for r in rows[-30:]]})
         return self._text("not found", "text/plain", 404)
 
     def do_POST(self):
@@ -94,7 +110,31 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": ok})
         if path == "/api/chat":
             return self._chat(body)
+        if path == "/api/teacher/distill":
+            return self._distill(body)
         return self._json({"error": "not found"}, 404)
+
+    # ---------- 导师蒸馏 ----------
+    def _distill(self, body):
+        task = (body.get("task") or "").strip()
+        if not task:
+            return self._json({"error": "缺 task"}, 400)
+        n = max(1, min(5, int(body.get("n") or 3)))
+        job_id = uuid.uuid4().hex[:8]
+        rec = {"id": job_id, "task": task, "n": n, "state": "running",
+               "created": time.strftime("%H:%M:%S")}
+        with JOBS_LOCK:
+            JOBS[job_id] = rec
+
+        def worker():
+            try:
+                path, count = teacher.distill(task, n)
+                rec.update({"state": "done", "path": path, "count": count})
+            except Exception as e:  # noqa: BLE001
+                rec.update({"state": "error", "error": str(e)})
+
+        threading.Thread(target=worker, daemon=True).start()
+        return self._json({"job": rec})
 
     # ---------- 流式对话 ----------
     def _chat(self, body):

@@ -1,8 +1,13 @@
 {
-  "_说明": "复制成 config.json 生效。skill_roots 留空则用内置默认扫描路径。",
+  "_说明": "复制成 config.json 生效。skill_roots 留空则用内置默认扫描路径；导师相关项也可以用同名环境变量覆盖。",
   "skill_roots": [
     "C:/Users/iron_XJ/AppData/Local/Doubao/User Data/Profile 3/.doubao/agent_mode/workspace/.skills",
     "C:/Users/iron_XJ/Doubao/skills",
     "C:/Users/iron_XJ/.agents/skills"
-  ]
+  ],
+  "teacher": {
+    "base_url": "https://api.deepseek.com/v1",
+    "model": "deepseek-flash",
+    "api_key_env": "DEVAGENT_TEACHER_API_KEY"
+  }
 }

@@ -55,7 +55,8 @@ app.py            路由、会话、审批转发
    ▼
 agent.py          主循环：模型输出 → 解析工具块 → 审批 → 执行 → 回喂
    ├── llm_client.py   OpenAI 兼容调用
-   ├── tools.py        文件/命令/Tiana，路径沙箱 + 命令白名单
+   ├── teacher.py      导师蒸馏：生成样本、检索式少样本注入
+   ├── tools.py        文件/命令/Tiana/ask_teacher，路径沙箱 + 命令白名单
    └── skills.py       扫描 SKILL.md、启停、注入提示词
 ```
 
@@ -100,6 +101,56 @@ agent.py          主循环：模型输出 → 解析工具块 → 审批 → �
 | Ollama | 内置 | 本地模型 |
 
 连接器就是一层薄封装：把 CLI 调用的 stdout/stderr 原样还给模型。**没有安装就返回明确错误**，让模型知道此路不通，而不是编一个"部署成功"。
+
+## 导师模式：拿大模型当老师，把小模型教会
+
+本机 7B 干活，云端大模型示范。**这是蒸馏，不是训练权重**——先把话说清楚：
+
+- 免费 API 只能当老师，帮你生成高质量样本；它不会让本机模型变强一个档位
+- 真要改权重，得拿 `data/distill/*.jsonl` 去微调（需要 GPU），本仓库不替你做这件事
+- DevAgent 现在的做法是**检索式复用**：把老师给的示范挑两条塞进上下文，让 7B 照着抄
+
+默认老师是 **DeepSeek V4.1 Flash**（模型名 `deepseek-flash`，2026-09-10 发布，552B MoE，权重 MIT 开源）。
+
+### 生成样本
+
+```bash
+export DEVAGENT_TEACHER_API_KEY=sk-...      # DeepSeek 官方或任意兼容网关的 key
+
+python teacher.py --task "写一个 Flask 记账接口，带 SQLite 和分页" --n 5
+# 已生成 5 条样本：data/distill/20261218-2240-写一个-Flask-记账接口.jsonl
+```
+
+同一任务会给 5 份不同视角的示范（最简版 / 生产版 / 教学版 / 面试版 / 零依赖版），比要 5 份一模一样的答案有用。
+
+### 它怎么被用起来
+
+| 位置 | 行为 |
+|---|---|
+| 新会话开头 | `teacher.few_shot()` 按关键词重合挑 2 条样本注入上下文 |
+| 主循环 | 模型可以调 `ask_teacher` 工具，现场问老师要思路 |
+| 产出格式 | `messages` 三段式，LLaMA-Factory / Unsloth 直接吃 |
+
+```bash
+DEVAGENT_TEACHER_BASE_URL=https://api.deepseek.com/v1
+DEVAGENT_TEACHER_MODEL=deepseek-flash
+DEVAGENT_TEACHER_API_KEY=sk-...
+```
+
+服务端也开了接口：`GET /api/teacher`（状态）、`POST /api/teacher/distill`（`{"task":"…","n":3}` 起后台任务）、`GET /api/teacher/samples`（看已有样本）。
+
+### 想用免费额度的网关
+
+这些是社区里的免费额度聚合/中转项目，接进来只需改 `base_url` 和 key，稳定性自负：
+
+| 项目 | 形态 | 说明 |
+|---|---|---|
+| `chatanywhere/GPT_API_free` | GitHub | 注册绑 GitHub 免费用，含 DeepSeek 系列，国内直连 |
+| `tashfeenahmed/freellmapi` | GitHub / 自托管 | 把十几家免费额度聚成一个 `/v1`，带路由和限流 |
+| `freebuff-gateway` | PyPI | 本地代理，主用 freebuff，回落 OpenRouter 免费层和本地 Ollama |
+| `keylessai` | npm / Workers | 无需 key 的 OpenAI 兼容端点，只适合试跑 |
+
+它们本质是「别人的 key 池」或「免费层拼盘」，随时可能限流、改规则。**要长期跑，还是给 DeepSeek 官方充几块钱最稳。**
 
 ## 安全边界
 

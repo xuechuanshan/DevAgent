@@ -8,6 +8,7 @@ import uuid
 
 import llm_client
 import skills as skillsmod
+import teacher
 import tools
 
 MAX_STEPS = 8
@@ -20,6 +21,7 @@ SYSTEM = """你是一个能写前端和后端的开发智能体，在用户本�
 3 改完自己验证：能跑的命令就跑（run_cmd），把真实输出当作结论依据，不许声称"应该可以"。
 4 涉及部署或托管时用 tiana 工具，CLI 不可用就直说，不要编造成功。
 5 回复用中文，简洁，先说结论再列改了什么文件。
+6 卡住或不确定做法时，用 ask_teacher 问外部导师模型要思路，再自己动手。
 
 调用工具的唯一格式（一次一个，fence 内必须是合法 JSON）：
 ```tool
@@ -95,6 +97,11 @@ def run_turn(user_text, history=None, emit=None):
     system = SYSTEM % tools.describe() + skillsmod.prompt_for(enabled)
     if not msgs:
         msgs.append({"role": "system", "content": system})
+        # 导师蒸馏样本当少样本示范：只在新会话开头注入，避免上下文膨胀
+        try:
+            msgs.extend(teacher.few_shot(user_text, k=2))
+        except Exception:
+            pass
     msgs.append({"role": "user", "content": user_text})
 
     final_text = ""

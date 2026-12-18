@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 workspace/
 data/state.json
+data/distill/
 out.log
 err.log
 config.json
