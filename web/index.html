@@ -107,15 +107,27 @@
 const $ = (s) => document.querySelector(s);
 const log = $("#log");
 
+function showTab(name) {
+  const b = document.querySelector(`.tabs button[data-tab="${name}"]`);
+  if (!b) return;
+  document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
+  ["chat", "skills", "settings"].forEach((t) =>
+    $("#tab-" + t).classList.toggle("hidden", t !== name));
+  if (name === "skills") loadSkills();
+  if (name === "settings") loadConfig();
+}
+
 document.querySelectorAll(".tabs button").forEach((b) => {
   b.onclick = () => {
-    document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
-    ["chat", "skills", "settings"].forEach((t) =>
-      $("#tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
-    if (b.dataset.tab === "skills") loadSkills();
-    if (b.dataset.tab === "settings") loadConfig();
+    showTab(b.dataset.tab);
+    history.replaceState(null, "", "#" + b.dataset.tab);
   };
 });
+
+// 支持用地址栏直接打开某个面板：/#skills、/#settings
+if (["chat", "skills", "settings"].includes(location.hash.slice(1))) {
+  showTab(location.hash.slice(1));
+}
 
 function add(kind, title, body) {
   const el = document.createElement("div");
