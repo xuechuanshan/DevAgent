@@ -1,13 +1,36 @@
 {
-  "_说明": "复制成 config.json 生效。skill_roots 留空则用内置默认扫描路径；导师相关项也可以用同名环境变量覆盖。",
+  "_说明": "复制成 config.json 生效。skill_roots 留空则用内置默认扫描路径；导师相关项也可以用同名环境变量覆盖。网关用 teacher.gateway 选：deepseek / chatanywhere / openrouter / ollama。",
   "skill_roots": [
     "C:/Users/iron_XJ/AppData/Local/Doubao/User Data/Profile 3/.doubao/agent_mode/workspace/.skills",
     "C:/Users/iron_XJ/Doubao/skills",
     "C:/Users/iron_XJ/.agents/skills"
   ],
+  "model": {
+    "base_url": "http://127.0.0.1:11434/v1",
+    "name": "devagent-teacher",
+    "_说明": "devagent-teacher 是 models/Modelfile 构建出来的本机模型，ollama create devagent-teacher -f models/Modelfile"
+  },
   "teacher": {
+    "gateway": "deepseek",
     "base_url": "https://api.deepseek.com/v1",
     "model": "deepseek-flash",
-    "api_key_env": "DEVAGENT_TEACHER_API_KEY"
+    "api_key_env": "DEVAGENT_TEACHER_API_KEY",
+    "_免费替代": {
+      "chatanywhere": {
+        "base_url": "https://api.chatanywhere.tech/v1",
+        "model": "deepseek-chat",
+        "拿 key": "GitHub 仓库 chatanywhere/GPT_API_free 的 README 里自助领取，免费额度"
+      },
+      "openrouter": {
+        "base_url": "https://openrouter.ai/api/v1",
+        "model": "deepseek/deepseek-chat-v3.1:free",
+        "拿 key": "openrouter.ai 注册后建 key，带 :free 后缀的型号不花钱"
+      },
+      "ollama": {
+        "base_url": "http://127.0.0.1:11434/v1",
+        "model": "deepseek-r1:32b",
+        "拿 key": "不需要，直接本机跑"
+      }
+    }
   }
 }

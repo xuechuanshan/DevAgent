@@ -56,6 +56,9 @@ app.py            路由、会话、审批转发
 agent.py          主循环：模型输出 → 解析工具块 → 审批 → 执行 → 回喂
    ├── llm_client.py   OpenAI 兼容调用
    ├── teacher.py      导师蒸馏：生成样本、检索式少样本注入
+   ├── make_dataset.py 蒸馏样本 → 干净训练集
+   ├── finetune.py     LoRA 微调，产出可进仓库的小适配器
+   ├── models/         Modelfile（构建 devagent-teacher）+ 训练产物
    ├── tools.py        文件/命令/Tiana/ask_teacher，路径沙箱 + 命令白名单
    └── skills.py       扫描 SKILL.md、启停、注入提示词
 ```
@@ -107,7 +110,8 @@ agent.py          主循环：模型输出 → 解析工具块 → 审批 → �
 本机 7B 干活，云端大模型示范。**这是蒸馏，不是训练权重**——先把话说清楚：
 
 - 免费 API 只能当老师，帮你生成高质量样本；它不会让本机模型变强一个档位
-- 真要改权重，得拿 `data/distill/*.jsonl` 去微调（需要 GPU），本仓库不替你做这件事
+- 真要改权重，得拿 `data/dataset/*.jsonl` 去微调：仓库里的 `finetune.py` 就是干这个的，有卡就能跑
+- 没卡也能往前走一步：把老师的答题规范固化成本机模型（见下面「训练」一节）
 - DevAgent 现在的做法是**检索式复用**：把老师给的示范挑两条塞进上下文，让 7B 照着抄
 
 默认老师是 **DeepSeek V4.1 Flash**（模型名 `deepseek-flash`，2026-09-10 发布，552B MoE，权重 MIT 开源）。
@@ -141,16 +145,71 @@ DEVAGENT_TEACHER_API_KEY=sk-...
 
 ### 想用免费额度的网关
 
-这些是社区里的免费额度聚合/中转项目，接进来只需改 `base_url` 和 key，稳定性自负：
+`teacher.py` 内置了四套网关预设，用 `DEVAGENT_TEACHER_GATEWAY` 切，也可以只覆盖 `BASE_URL` / `MODEL`：
 
-| 项目 | 形态 | 说明 |
-|---|---|---|
-| `chatanywhere/GPT_API_free` | GitHub | 注册绑 GitHub 免费用，含 DeepSeek 系列，国内直连 |
-| `tashfeenahmed/freellmapi` | GitHub / 自托管 | 把十几家免费额度聚成一个 `/v1`，带路由和限流 |
-| `freebuff-gateway` | PyPI | 本地代理，主用 freebuff，回落 OpenRouter 免费层和本地 Ollama |
-| `keylessai` | npm / Workers | 无需 key 的 OpenAI 兼容端点，只适合试跑 |
+| 预设 | base_url | 模型 | key |
+|---|---|---|---|
+| `deepseek`（默认） | `https://api.deepseek.com/v1` | `deepseek-flash` | 官方 key |
+| `chatanywhere` | `https://api.chatanywhere.tech/v1` | `deepseek-chat` | 在 GitHub 项目 `chatanywhere/GPT_API_free` 的 README 里自助领，免费额度 |
+| `openrouter` | `https://openrouter.ai/api/v1` | `deepseek/deepseek-chat-v3.1:free` | 注册建 key，带 `:free` 的型号不花钱 |
+| `ollama` | `http://127.0.0.1:11434/v1` | `deepseek-r1:32b` | 不需要 |
 
-它们本质是「别人的 key 池」或「免费层拼盘」，随时可能限流、改规则。**要长期跑，还是给 DeepSeek 官方充几块钱最稳。**
+```bash
+python teacher.py --gateways                       # 列出预设
+DEVAGENT_TEACHER_GATEWAY=chatanywhere python teacher.py --probe   # 看这个网关到底有哪些模型
+```
+
+`--probe` 很有用：模型名写错时它会直接说"不在列表里"，省得你怀疑是 key 的问题。
+
+这些免费网关本质是「别人的 key 池」或「免费层拼盘」，随时可能限流、改规则。**要长期跑，还是给 DeepSeek 官方充几块钱最稳。**
+
+## 训练：把老师教的东西变成你自己的模型
+
+仓库里的 AI 出厂时**没有训练过**——它是个壳，靠调用模型干活。这个仓库现在带了三样能改这件事的东西：
+
+| 文件 | 是什么 |
+|---|---|
+| `data/dataset/devagent-teacher-demo.jsonl` | 真实蒸馏出来的训练集：6 条、13131 字，老师是本机 `deepseek-r1:32b` |
+| `models/Modelfile` | 把蒸馏出来的答题规范固化成本机模型 `devagent-teacher`（不用显卡、不用下载权重） |
+| `finetune.py` | LoRA 微调脚本，真改权重；有 GPU 时几分钟，纯 CPU 也能跑只是慢 |
+
+### 一、先看训练集长什么样
+
+```bash
+python make_dataset.py     # data/distill/*.jsonl → data/dataset/*.jsonl（过滤空回答、去重）
+python teacher.py --list   # 看已有多少条
+```
+
+每条都是标准三段式 `system / user / assistant`，LLaMA-Factory、Unsloth、trl 都能直接吃。
+
+### 二、把规范固化成模型（无卡方案）
+
+```bash
+ollama create devagent-teacher -f models/Modelfile
+ollama run devagent-teacher "写一个 Flask 记账接口，SQLite 存数据，支持增删查"
+```
+
+基座是 `qwen2.5:7b`，`SYSTEM` 里写死了「想法 → 文件 → 验证」的输出结构、禁止省略代码、副作用先确认这些规矩。实测同一句任务 10.8 秒出结果，格式和老师给的一致。
+
+让 DevAgent 用它：
+
+```bash
+export DEVAGENT_BASE_URL=http://127.0.0.1:11434/v1
+export DEVAGENT_MODEL=devagent-teacher
+```
+
+**这是"行为固化"，不是改权重。** 它继承的是老师的答题纪律，不是老师的知识量。
+
+### 三、真改权重（LoRA）
+
+```bash
+python finetune.py --data data/dataset/devagent-teacher-demo.jsonl \
+                   --out models/devagent-0.5b-lora --epochs 2
+```
+
+- 基座 `Qwen/Qwen2.5-0.5B-Instruct`，LoRA `r=8`，7 个投影层全挂，训练完产出 `adapter_model.safetensors` + `TRAINED.json`（记着基座、样本数、token 数、loss 曲线对应的步数）
+- 加载：`PeftModel.from_pretrained(base, "models/devagent-0.5b-lora")`，和基座合并后就是你的模型
+- 为什么仓库里放适配器不放整模型：0.5B 的 fp32 权重约 2 GB，GitHub 单文件卡 100 MB，推不上去；适配器十几 MB，进仓库没压力。要发整模型走 HuggingFace 或 Release，别塞 git
 
 ## 安全边界
 

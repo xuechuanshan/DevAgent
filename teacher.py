@@ -40,21 +40,75 @@ TEACHER_SYSTEM = """你是资深工程师，负责给初级开发智能体做示
 （跑什么命令、期望看到什么输出）"""
 
 
+# 导师网关预设：选一个就能用，环境变量可以再覆盖单个字段
+# 用 DEVAGENT_TEACHER_GATEWAY 选，默认 deepseek（官方 DeepSeek V4.1 Flash）
+GATEWAYS = {
+    "deepseek": {
+        "base": "https://api.deepseek.com/v1",
+        "model": "deepseek-flash",
+        "key": "",
+        "note": "DeepSeek 官方，模型 deepseek-flash 就是 V4.1 Flash，需要官方 key",
+    },
+    "chatanywhere": {
+        "base": "https://api.chatanywhere.tech/v1",
+        "model": "deepseek-chat",
+        "key": "",
+        "note": "GitHub 开源项目 chatanywhere/GPT_API_free 的免费中转，key 在其 README 里自助领取",
+    },
+    "openrouter": {
+        "base": "https://openrouter.ai/api/v1",
+        "model": "deepseek/deepseek-chat-v3.1:free",
+        "key": "",
+        "note": "OpenRouter，带 :free 后缀的 DeepSeek 型号走免费额度",
+    },
+    "ollama": {
+        "base": "http://127.0.0.1:11434/v1",
+        "model": "deepseek-r1:32b",
+        "key": "ollama",
+        "note": "本机 Ollama，不需要 key，白嫖自己的显卡/CPU",
+    },
+}
+
+
 def config():
+    gw_name = (os.environ.get("DEVAGENT_TEACHER_GATEWAY") or "deepseek").strip().lower()
+    gw = GATEWAYS.get(gw_name) or GATEWAYS["deepseek"]
+    env_keys = ("DEVAGENT_TEACHER_API_KEY", "DEEPSEEK_API_KEY",
+                "OPENAI_API_KEY", "OPENROUTER_API_KEY")
+    key = gw.get("key") or ""
+    for name in env_keys:
+        if os.environ.get(name):
+            key = os.environ[name]
+            break
     return {
+        "gateway": gw_name if gw_name in GATEWAYS else "deepseek",
         "base": (os.environ.get("DEVAGENT_TEACHER_BASE_URL")
-                 or "https://api.deepseek.com/v1").rstrip("/"),
-        "model": os.environ.get("DEVAGENT_TEACHER_MODEL") or "deepseek-flash",
-        "key": (os.environ.get("DEVAGENT_TEACHER_API_KEY")
-                or os.environ.get("DEEPSEEK_API_KEY") or ""),
+                 or gw["base"]).rstrip("/"),
+        "model": os.environ.get("DEVAGENT_TEACHER_MODEL") or gw["model"],
+        "key": key,
         "temperature": float(os.environ.get("DEVAGENT_TEACHER_TEMP") or 0.7),
     }
 
 
+def probe():
+    """列一下当前网关到底有哪些模型，免得模型名写错还以为是 key 的问题。"""
+    cfg = config()
+    try:
+        req = llm_client.urllib.request.Request(
+            cfg["base"] + "/models",
+            headers={"Authorization": "Bearer " + cfg["key"]} if cfg["key"] else {})
+        with llm_client.urllib.request.urlopen(req, timeout=20) as r:
+            data = json.loads(r.read().decode("utf-8", "ignore"))
+        ids = [m.get("id") for m in data.get("data", [])]
+    except Exception as e:
+        raise llm_client.LLMError("探测失败：%s" % e)
+    return cfg, ids
+
+
 def status():
     cfg = config()
-    return {"base": cfg["base"], "model": cfg["model"], "has_key": bool(cfg["key"]),
-            "samples": len(all_samples()), "dir": DISTILL_DIR}
+    return {"gateway": cfg["gateway"], "base": cfg["base"], "model": cfg["model"],
+            "has_key": bool(cfg["key"]), "samples": len(all_samples()), "dir": DISTILL_DIR}
 
 
 def ask(prompt, system=TEACHER_SYSTEM, timeout=300):
@@ -63,7 +117,8 @@ def ask(prompt, system=TEACHER_SYSTEM, timeout=300):
     if not cfg["key"]:
         raise llm_client.LLMError(
             "没有配置导师 API key：设置 DEVAGENT_TEACHER_API_KEY"
-            "（或 DEEPSEEK_API_KEY）后再试")
+            "（或 DEEPSEEK_API_KEY）后再试；想完全免费可以用 "
+            "DEVAGENT_TEACHER_GATEWAY=ollama 走本机模型")
     msgs = [{"role": "system", "content": system},
             {"role": "user", "content": prompt}]
     return llm_client.chat(msgs, cfg=cfg, temperature=cfg["temperature"], timeout=timeout)
@@ -159,6 +214,18 @@ def few_shot(query, k=2, max_chars=1500):
 
 
 def main(argv):
+    if "--gateways" in argv:
+        for name, gw in GATEWAYS.items():
+            print("%-12s %-32s %-34s %s" % (name, gw["base"], gw["model"], gw["note"]))
+        return 0
+    if "--probe" in argv:
+        cfg, ids = probe()
+        print("网关 %s：%s" % (cfg["gateway"], cfg["base"]))
+        print("当前模型：%s（%s）" % (cfg["model"], "模型在列表里" if cfg["model"] in ids else "不在列表里，可能名字写错"))
+        print("可用模型 %d 个：" % len(ids))
+        for i in ids[:60]:
+            print(" - %s" % i)
+        return 0
     if "--list" in argv:
         rows = all_samples()
         print("蒸馏样本：%d 条，目录 %s" % (len(rows), DISTILL_DIR))
