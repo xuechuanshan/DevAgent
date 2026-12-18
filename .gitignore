@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+workspace/
+data/state.json
+out.log
+err.log
+config.json
+.venv/
