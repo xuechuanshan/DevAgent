@@ -11,12 +11,40 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(BASE, "data", "state.json")
 
 DEFAULT_ROOTS = [
+    os.path.join(BASE, "skills"),  # 仓库自带的技能，最优先：自带的自定义技能
     os.path.expandvars(r"%LOCALAPPDATA%\Doubao\User Data\Profile 3\.doubao\agent_mode\workspace\.skills"),
     os.path.expandvars(r"%USERPROFILE%\Doubao\skills"),
     os.path.expandvars(r"%USERPROFILE%\.agents\skills"),
     os.path.expanduser(r"~/.doubao/skills"),
     "/usr/local/share/doubao/skills",
 ]
+
+SKILL_TEMPLATE = """---
+name: {name}
+description: {desc}
+---
+
+# {title}
+
+## 什么时候用
+
+（写清触发条件：用户说了什么、要做什么事，才走这个技能。一句就够。）
+
+## 怎么做
+
+1. 第一步：跑什么命令、看什么结果
+2. 第二步：…
+3. 第三步：…
+
+## 边界
+
+- 做不到什么，要提前跟用户说清
+- 哪些操作要人确认
+
+## 产出
+
+（交付什么：文件、链接、报告；放在哪个目录。）
+"""
 
 
 def _roots():
@@ -138,3 +166,52 @@ def prompt_for(enabled_ids):
     if not chunks:
         return ""
     return "\n\n可用技能（按需遵守其中流程）：\n" + "\n\n".join(chunks)
+
+
+def new_skill(name, desc="", root=None):
+    """在当前仓库的 skills/ 下建一个新技能目录（不覆盖已有）。"""
+    root = root or os.path.join(BASE, "skills")
+    safe = re.sub(r"[^a-zA-Z0-9_-]+", "-", name).strip("-").lower()
+    if not safe:
+        raise ValueError("技能名不能为空")
+    folder = os.path.join(root, safe)
+    path = os.path.join(folder, "SKILL.md")
+    if os.path.exists(path):
+        raise FileExistsError("技能已存在：%s" % path)
+    os.makedirs(folder, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(SKILL_TEMPLATE.format(name=safe, title=safe, desc=desc or "一句话说明这个技能干什么、什么时候用"))
+    return path
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__ or "用法：python skills.py list|on <id>|off <id>|new <name> [描述]")
+        print("  list        列出扫描到的技能（仓库自带 + 本机已装）")
+        print("  on/off id   启停某个技能")
+        print("  new name    在 skills/ 下新建一个自定义技能")
+        return 0
+    cmd = argv[0]
+    if cmd == "list":
+        rows = catalog()
+        print("共 %d 个技能，" % len(rows))
+        for r in rows:
+            print(" %s %-28s [%s] %s" % ("●" if r["enabled"] else "○", r["id"], r["root"], r["description"][:60]))
+        return 0
+    if cmd in ("on", "off") and len(argv) > 1:
+        state = toggle(argv[1], cmd == "on")
+        print("已启用：%s" % ", ".join(state) if state else "已全部关闭")
+        return 0
+    if cmd == "new" and len(argv) > 1:
+        desc = " ".join(argv[2:]) if len(argv) > 2 else ""
+        path = new_skill(argv[1], desc)
+        print("已创建 %s" % path)
+        print("填好里面的「什么时候用 / 怎么做 / 边界」，再到界面里打开它即可。")
+        return 0
+    print("不认识的命令：%s" % cmd)
+    return 1
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(main(sys.argv[1:]))

@@ -77,18 +77,39 @@ agent.py          主循环：模型输出 → 解析工具块 → 审批 → �
 
 市场的本质是**不复制技能、只记录开关**：
 
-1. 扫描 `config.json` 里的 `skill_roots`（默认扫 Doubao 的 `.skills` 目录）
+1. 扫描 `config.json` 里的 `skill_roots`；没写就扫默认顺序：**先扫仓库自带的 `skills/`**，再扫 Doubao 的 `.skills` 目录、`~/.agents/skills`
 2. 读每个 `SKILL.md` 的 frontmatter，取 `name` / `description`
 3. 开关状态存 `data/state.json`
 4. 开启的技能，正文截断后拼进系统提示词
 
 好处是原技能目录只读不写，技能更新了这边自动跟着变；代价是上下文会被撑满，所以每个技能只截前三段。
 
+### 自定义技能（加一个能力不用改代码）
+
+仓库自带三个技能，就是"自定义技能"该怎么写的示例：
+
+| 技能 | 干什么 |
+|---|---|
+| `skills/english-video/` | 一条功能 → 40–65 秒英文宣传片（写剧本、配音、渲染、打 AI 标识） |
+| `skills/teacher-distill/` | 让大模型当老师，为本地模型生产训练样本并清洗成数据集 |
+| `skills/release-check/` | 推送前自检：语法、导入、接口冒烟、密钥泄露、大文件 |
+
+加自己的技能：
+
+```bash
+python skills.py new my-skill "一句话说明它什么时候用"   # 在 skills/ 下生成骨架
+python skills.py list                                   # 看扫到了哪些
+python skills.py on my-skill                            # 打开，它就从下一次对话开始进提示词
+```
+
+`SKILL.md` 只要 frontmatter 的 `name` / `description`，正文写清「什么时候用 / 怎么做 / 边界 / 产出」四段就够用——和 Claude Skills、豆包技能是同一套写法，写一份两边都能用。
+
 `config.json` 示例：
 
 ```json
 {
   "skill_roots": [
+    "skills",
     "C:/Users/you/AppData/Local/Doubao/.skills",
     "C:/Users/you/.agents/skills"
   ]
